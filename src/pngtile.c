@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
+#include <inttypes.h>
 #include <math.h>
 #include <png.h>
 #include <time.h>
@@ -12,7 +13,7 @@
 #define IMG_W 256
 #define IMG_H 256
 
-static double unixtojd(const int t)
+static double unixtojd(const time_t t)
 {
 	return (t / 86400.0 ) + 2440587.5;
 }
@@ -30,15 +31,21 @@ static void write_png(FILE *file, uint8_t z, uint8_t x, uint8_t y, time_t t)
 	img.opaque = NULL;
 	img.colormap_entries = 256;
 
-	struct rgb img_data[IMG_W][IMG_H];
-	memset(&img_data, '\0', sizeof(img_data));
+	struct rgb (*img_data)[IMG_H] = malloc(sizeof(*img_data) * IMG_W);
+	if (!img_data)
+		return;
+
+	memset(img_data, '\0', sizeof(*img_data) * IMG_W);
 
 	colour(img_data, x, y, z, unixtojd(t), t % DAY_IN_SECONDS);
 
-	png_image_write_to_stdio(&img, file, 0, &img_data, 0, NULL);
+	png_image_write_to_stdio(&img, file, 0, img_data, 0, NULL);
+
+	free(img_data);
 	png_image_free(&img);
 }
 
+#ifndef __EMSCRIPTEN__
 int main(int argc, char *argv[])
 {
 	if (argc != 5) {
@@ -54,31 +61,44 @@ int main(int argc, char *argv[])
 	const uint8_t z = atoi(argv[1]);
 	const uint8_t x = atoi(argv[2]);
 	const uint8_t y = atoi(argv[3]);
-	const time_t t = atoi(argv[4]);
+	const time_t t = strtoimax(argv[4], NULL, 10);
 
 	write_png(stdout, z, x, y, t);
 
 	return EXIT_SUCCESS;
 }
+#endif
 
-static char *_tile_buf = NULL;
-static size_t _tile_size = 0;
+struct tile_s {
+	uint32_t size;
+	uint8_t data[];
+};
 
-void *pngtile(uint8_t z, uint8_t x, uint8_t y, time_t t)
+struct tile_s *pngtile(uint8_t z, uint8_t x, uint8_t y, time_t t)
 {
-	FILE *file = open_memstream(&_tile_buf, &_tile_size);
+	char *buf = NULL;
+	size_t size = 0;
+	FILE *file = open_memstream(&buf, &size);
+	if (!file)
+		return NULL;
+
 	write_png(file, z, x, y, t);
 	fclose(file);
 
-	return _tile_buf;
+	struct tile_s *tile = malloc(sizeof(struct tile_s) + size);
+	if (!tile) {
+		free(buf);
+		return NULL;
+	}
+
+	tile->size = size;
+	memcpy(tile->data, buf, size);
+	free(buf);
+
+	return tile;
 }
 
-size_t tilesize(void)
+void tilefree(struct tile_s *tile)
 {
-	return _tile_size;
-}
-
-void tilefree(void)
-{
-	free(_tile_buf);
+	free(tile);
 }

@@ -1,4 +1,14 @@
 name = "gravmap"
-type = "webpack"
-workers_dev = true
-webpack_config = "webpack.config.js"
+compatibility_date = "2026-11-01"
+
+workers_dev = false
+routes = [
+  { pattern = "gravmap.atolm.net", custom_domain = true }
+]
+
+assets = { directory = "../web" }
+
+send_metrics = false
+
+[observability]
+enabled = false

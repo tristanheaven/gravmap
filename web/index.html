@@ -48,6 +48,8 @@
 		<script src="https://cdn.jsdelivr.net/jquery.ui.timepicker.addon/1.4.5/jquery-ui-timepicker-addon.min.js"></script>
 
 		<script src="https://cdnjs.cloudflare.com/ajax/libs/openlayers/2.13.1/OpenLayers.js"></script>
+
+		<script src="gravmap.js"></script>
 	</head>
 	<body>
 		<div id="map"></div>
@@ -57,7 +59,7 @@
 		</div>
 		<script type="text/javascript">
 			$(document).ready(function() {
-				var layer = null;
+				var gravmap;
 
 				function setMapDate() {
 					var datetime = $("#dateField").val().split('_');
@@ -69,7 +71,7 @@
 					var t = d + h + m;
 
 					//layer.url = "tiles/z${z}-x${x}-y${y}-t" + t + ".png";
-					layer.url = "tile.php?z=${z}&x=${x}&y=${y}&t=" + t;
+					layer.url = "tile.png?z=${z}&x=${x}&y=${y}&t=" + t;
 				}
 
 				function getUTC() {
@@ -77,6 +79,30 @@
 
 					return d.getTime() + (d.getTimezoneOffset() * 60000);
 				}
+
+				function toBase64(u8) {
+					var s = "";
+					for (var i = 0; i < u8.length; i += 0x8000)
+						s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+					return btoa(s);
+				}
+
+				var GravityMapLayer = OpenLayers.Class(OpenLayers.Layer.OSM, {
+					getURL: function(bounds) {
+						var xyz = this.getXYZ(bounds);
+						var t = this.url.substring(this.url.lastIndexOf("t=") + 2);
+						var ptr = gravmap.pngtile(xyz.z, xyz.x, xyz.y, BigInt(Math.trunc(Number(t)))) >>> 0;
+						if (!ptr)
+							throw new Error("pngtile() failed");
+						try {
+							var size = gravmap.HEAPU32[ptr / 4];
+							var png = gravmap.HEAPU8.subarray(ptr + 4, ptr + 4 + size);
+							return "data:image/png;base64," + toBase64(png);
+						} finally {
+							gravmap.tilefree(ptr);
+						}
+					}
+				});
 
 				map = new OpenLayers.Map("map", {
 					controls: [
@@ -88,13 +114,12 @@
 					]
 				});
 
-				layer = new OpenLayers.Layer.OSM("World Map",
-					"https://a.tile.openstreetmap.org/${z}/${x}/${y}.png", {}, { isBaseLayer: true });
-				map.addLayer(layer);
+				map.addLayer(new OpenLayers.Layer.OSM("World Map",
+					"https://a.tile.openstreetmap.org/${z}/${x}/${y}.png", {}, { isBaseLayer: true }));
 
 				map.zoomIn();
 
-				layer = new OpenLayers.Layer.OSM("Gravity Map", "",
+				var layer = new GravityMapLayer("Gravity Map", "",
 					{ opacity: 0.4, isBaseLayer: false });
 
 				$("#datePicker").datetimepicker({
@@ -111,7 +136,13 @@
 				$("#datePicker").datetimepicker("setDate", new Date(getUTC()));
 
 				setMapDate();
-				map.addLayer(layer);
+
+				emscripten({}).then(function(module) {
+					module.pngtile = module.cwrap("pngtile", "number", ["number", "number", "number", "bigint"]);
+					module.tilefree = module.cwrap("tilefree", null, ["number"]);
+					gravmap = module;
+					map.addLayer(layer);
+				});
 			});
 		</script>
 	</body>

@@ -14,15 +14,17 @@ else
 endif
 
 EMCC = emcc
-EMCFLAGS = -O3 --pre-js pre.js \
+EMCFLAGS = -O3 -Wall \
 	-s ALLOW_MEMORY_GROWTH=1 \
 	-s DYNAMIC_EXECUTION=0 \
 	-s ENVIRONMENT=web \
-	-s EXPORTED_FUNCTIONS=[_pngtile,_tilesize,_tilefree] \
+	-s EXPORTED_FUNCTIONS=[_pngtile,_tilefree] \
+	-s EXPORTED_RUNTIME_METHODS=[cwrap,HEAPU8,HEAPU32] \
 	-s EXPORT_NAME=emscripten \
-	-s EXTRA_EXPORTED_RUNTIME_METHODS=[cwrap] \
+	-s MALLOC=emmalloc \
 	-s MODULARIZE=1 \
-	-s TEXTDECODER=0 \
+	-s SINGLE_FILE=1 \
+	-s STRICT=1 \
 	-s USE_LIBPNG=1
 
 all: gravmap gravmap.js
@@ -30,7 +32,7 @@ all: gravmap gravmap.js
 gravmap: $(SRC) $(HEADERS)
 	$(CC) $(CFLAGS) $(LDFLAGS) $(SRC) -o gravmap $(LIBS)
 
-gravmap.js: $(SRC) $(HEADERS) pre.js
+gravmap.js: $(SRC) $(HEADERS)
 	$(EMCC) $(EMCFLAGS) $(SRC) -o gravmap.js
 
 clean:
